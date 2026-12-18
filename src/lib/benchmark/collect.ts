@@ -52,6 +52,7 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 type TickOptions = {
   now?: () => Date;
   readers?: Readers;
+  resumeOnly?: boolean;
   discover?: boolean;
   discovery?: { registry: Source[]; discover: typeof discoverSource };
   perCategory?: number;
@@ -103,6 +104,7 @@ export async function runTick(store: Store, options: TickOptions = {}) {
         and(eq(attempts.state, "grading"), lt(attempts.leaseUntil, clock)),
       );
     const samplePending =
+      !options.resumeOnly &&
       clock.toISOString().slice(11, 16) >= "00:15" &&
       !(
         await store.db
@@ -110,7 +112,7 @@ export async function runTick(store: Store, options: TickOptions = {}) {
           .from(runs)
           .where(eq(runs.day, day))
       ).length;
-    if (options.discover !== false)
+    if (!options.resumeOnly && options.discover !== false)
       await discoverDue(store, clock, samplePending, options.discovery);
     if (samplePending)
       await selectSample(store, day, options.perCategory ?? 300, clock);
