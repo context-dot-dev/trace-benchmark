@@ -4,12 +4,12 @@ import { database } from "./store";
 import { providerWorkers, runProvider, type ProviderWorker } from "./parallel";
 import { gradeRun, runsNeedingQuality } from "./grades";
 
-async function prepare() {
+async function prepare(resumeOnly: boolean) {
   "use step";
 
   if (process.env.VERCEL_ENV !== "production" || process.env.TRACE_WORKER_ENABLED !== "1")
     return { status: "disabled" as const, workers: [] };
-  const result = await runTick(database(), { maxPages: 0 });
+  const result = await runTick(database(), { maxPages: 0, resumeOnly });
   return { status: result.status, workers: providerWorkers() };
 }
 
@@ -48,13 +48,13 @@ async function gradeQuality() {
   return { graded };
 }
 
-export async function collectContinuously() {
+export async function collectContinuously(resumeOnly = false) {
   "use workflow";
 
-  let prepared = await prepare();
+  let prepared = await prepare(resumeOnly);
   while (prepared.status === "busy") {
     await sleep("30s");
-    prepared = await prepare();
+    prepared = await prepare(resumeOnly);
   }
   if (prepared.status === "disabled") return;
   const results = await Promise.allSettled(prepared.workers.map(async (config) => {
@@ -64,7 +64,7 @@ export async function collectContinuously() {
       else if (result.status === "disabled" || result.paused || result.processed === 0) return;
     }
   }));
-  await prepare();
+  await prepare(resumeOnly);
   while ((await gradeQuality()).graded > 0) await sleep("1s");
   const failed = results.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;

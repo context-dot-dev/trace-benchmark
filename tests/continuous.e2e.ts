@@ -11,6 +11,7 @@ import { runTick } from "../src/lib/benchmark/collect.ts";
 import { createReaders } from "../src/lib/benchmark/providers.ts";
 import { categories, providers } from "../src/lib/benchmark/types.ts";
 import registry from "../config/sources.json";
+import deployment from "../vercel.json";
 
 // Covers cron authentication, duplicate workflows, an occupied lease, provider
 // capacity limits, independent progress, duplicate billing, and body deadlines.
@@ -144,6 +145,7 @@ try {
   await migrateStore(store);
   await store.db.execute(sql`truncate scraping_bench.grades, scraping_bench.audits, scraping_bench.attempts, scraping_bench.runs, scraping_bench.candidates, scraping_bench.seen, scraping_bench.budgets, scraping_bench.worker, scraping_bench.sources`);
   const clock = new Date();
+  clock.setUTCDate(clock.getUTCDate() - 1);
   clock.setUTCHours(0, 20, 0, 0);
   const day = clock.toISOString().slice(0, 10);
   const candidates = Array.from({ length: 112 }, (_, i) => ({
@@ -159,6 +161,13 @@ try {
   });
   for (const source of registry)
     await store.db.execute(sql`insert into scraping_bench.sources(id,next_poll,last_poll) values(${source.source_id},now()+interval '2 days',now())`);
+  const dueSource = registry[0].source_id;
+  await store.db.execute(sql`update scraping_bench.sources set next_poll=now() where id=${dueSource}`);
+  await store.db.execute(sql`insert into scraping_bench.budgets(day,bucket,used) values(${day},'exa',4000)`);
+  await store.seedCandidates(categories.map((category) => ({
+    id: `new-${category.id}`, url: `https://example.org/unused/${category.id}`,
+    title: "Unused candidate", category: category.id, organization: "fixture", sourceId: "fixture", discoveredAt: new Date(),
+  })));
   const seeded = await store.db.execute(sql`select count(*)::int as count from scraping_bench.attempts`);
   assert.equal(seeded.rows[0].count, 448);
   const base = await startServer();
@@ -167,7 +176,9 @@ try {
   checks.push("HTTP cron authentication rejects unauthorized calls without provider requests");
   const leaseExpiry = new Date(Date.now() + 30000);
   await store.db.execute(sql`update scraping_bench.worker set claim='existing-collector',lease_until=${leaseExpiry}`);
-  const headers = { authorization: "Bearer fixture-cron-secret" };
+  const recoveryCron = deployment.crons.find(({ path, schedule }) => path === "/api/cron" && schedule !== "15 0 * * 5");
+  assert.ok(recoveryCron, "Vercel must schedule recovery outside the Friday sample");
+  const headers = { authorization: "Bearer fixture-cron-secret", "x-vercel-cron-schedule": recoveryCron.schedule };
   const response = await fetch(base + "/api/cron", { headers });
   assert.equal(response.status, 200, await response.clone().text());
   const first = await response.json();
@@ -189,6 +200,11 @@ try {
     await delay(1000);
   }
   assert.ok(completed, "One workflow must drain all 112 pages without another cron invocation");
+  const runDays = await store.db.execute(sql`select day from scraping_bench.runs`);
+  assert.deepEqual(runDays.rows, [{ day }], "The recovery cron must not freeze a new sample");
+  const sources = await store.db.execute(sql`select next_poll<=now() as due from scraping_bench.sources where id=${dueSource}`);
+  assert.equal(sources.rows[0].due, true, "The recovery cron must leave discovery to the weekly collection");
+  checks.push("The recovery cron drains the previous day's backlog after Exa exhausts its allowance and skips discovery and sample creation");
   assert.ok(requests[0].started >= leaseExpiry.getTime(), "The existing collector lease must be respected");
   checks.push("Occupied collector lease is retried and >100 pages finish without another cron tick");
   const outcomes = await store.db.execute(sql`select provider,url,state,success,error,elapsed_ms from scraping_bench.attempts order by provider,url`);

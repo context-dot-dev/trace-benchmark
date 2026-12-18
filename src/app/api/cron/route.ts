@@ -11,8 +11,11 @@ export async function GET(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status });
   if (process.env.TRACE_WORKER_ENABLED !== "1")
     return Response.json({ status: "disabled" });
+  const resumeOnly =
+    request.headers.get("x-vercel-cron-schedule") === "15 0 * * 0-4,6" ||
+    new URL(request.url).searchParams.get("resume") === "1";
   try {
-    const run = await start(collectContinuously, [], {
+    const run = await start(collectContinuously, [resumeOnly], {
       experimental_hook: { token: "scraping-bench-collector" },
     });
     return Response.json({ status: "started", runId: run.runId }, {
