@@ -16,9 +16,10 @@ export type Source = {
   sitemap_filter?: string;
   url_contains?: string;
   actor?: string;
+  outbound?: boolean;
 };
-const dispatcher = new Agent({
-  connections: 2,
+export const publicDispatcher = new Agent({
+  connections: 16,
   connect: {
     lookup(hostname, options, callback) {
       lookup(hostname, { all: true }, (error, addresses) => {
@@ -65,7 +66,7 @@ export async function fetchPublic(url: string, deadline?: AbortSignal) {
   ]);
   for (let redirects = 0; redirects < 4; redirects++) {
     const response = await publicFetch(canonical(url), {
-      dispatcher,
+      dispatcher: publicDispatcher,
       signal,
       redirect: "manual",
       headers: {
@@ -111,7 +112,7 @@ export async function discoverSource(
   source: Source,
   options: { now?: Date; read?: (url: string) => Promise<string> } = {},
 ): Promise<Candidate[]> {
-  const deadline = AbortSignal.timeout(source.kind === "wikipedia" ? 120000 : 40000);
+  const deadline = AbortSignal.timeout(source.kind === "wikipedia" ? 90000 : 20000);
   const read = options.read ?? ((url: string) => fetchPublic(url, deadline));
   const now = options.now ?? new Date();
   if (source.kind === "wikipedia") return discoverWikipedia(source, now, read);
@@ -242,10 +243,21 @@ export async function discoverSource(
   else if (source.kind === "bluesky")
     for (const item of v.feed ?? []) {
       const p = item.post;
+      if (!p) continue;
+      if (source.outbound) {
+        const ext = p.embed?.external ?? p.embed?.media?.external;
+        if (!ext?.uri) continue;
+        try {
+          const host = new URL(ext.uri).hostname.replace(/^www\./, "");
+          if (/(^|\.)bsky\.app$/i.test(host)) continue;
+          add(ext.uri, ext.title ?? p.record?.text, ext.uri, host);
+        } catch {}
+        continue;
+      }
       if (
         item.reason ||
-        !p ||
-        p.author?.handle?.toLowerCase() !== source.actor?.toLowerCase()
+        (source.actor &&
+          p.author?.handle?.toLowerCase() !== source.actor.toLowerCase())
       )
         continue;
       const parts = p.uri?.match(
@@ -258,14 +270,35 @@ export async function discoverSource(
           p.uri,
         );
     }
-  else if (source.kind === "hn")
-    for (const id of v.slice(0, 5)) {
-      const item = JSON.parse(
-        await read(`https://hacker-news.firebaseio.com/v0/item/${id}.json`),
+  else if (source.kind === "hn") {
+    const ids = list(v).slice(0, source.outbound ? 120 : 5);
+    for (let i = 0; i < ids.length; i += 20) {
+      const batch = await Promise.all(
+        ids.slice(i, i + 20).map(async (id) => {
+          try {
+            return JSON.parse(
+              await read(`https://hacker-news.firebaseio.com/v0/item/${id}.json`),
+            );
+          } catch {
+            return null;
+          }
+        }),
       );
-      if (item && !item.dead && !item.deleted)
-        add(`https://news.ycombinator.com/item?id=${id}`, item.title, id);
+      for (const item of batch) {
+        if (!item || item.dead || item.deleted) continue;
+        if (source.outbound) {
+          if (typeof item.url !== "string") continue;
+          try {
+            const host = new URL(item.url).hostname.replace(/^www\./, "");
+            if (/(^|\.)news\.ycombinator\.com$/i.test(host)) continue;
+            add(item.url, item.title, item.url, host);
+          } catch {}
+        } else {
+          add(`https://news.ycombinator.com/item?id=${item.id}`, item.title, item.id);
+        }
+      }
     }
+  }
   return [...new Map(found.map((c) => [c.id, c])).values()].slice(-1500);
 }
 

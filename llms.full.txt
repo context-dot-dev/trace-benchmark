@@ -76,12 +76,12 @@ Context.dev builds and maintains TRACE and is also one of the providers tested. 
 
 ¹ Category-weighted scores; ± values are percentage points for the 95% confidence interval. Latency includes successful and unsuccessful timed requests with caching off. Values come from the [published page-level dataset](https://trace.context.dev/api/benchmark?run=scraping-bench-v5%3A2026-11-06), scored with the same code as the report. This table is a dated snapshot; the [live leaderboard](https://trace.context.dev/) updates as new results arrive.
 
-**Read the protocol alongside the score.** This published sample uses v5, which requires useful content from the requested page. The current collector creates v6 samples, which measure page access: did actual page data load instead of a block, error, login screen, or empty shell? Earlier samples retain their original scoring. Compare results within the same protocol.
+**Read the protocol alongside the score.** This published sample uses v5, which requires useful content from the requested page. The current collector creates `v7` samples, which use the v6 page-access rubric on hard pages that a plain HTTP `fetch` cannot read, discovered from public referrer streams and feeds. Earlier samples retain their original scoring. Compare results within the same protocol.
 
 ## How new data arrives every Friday
 
-1. **Discover.** The [source registry](https://github.com/context-dot-dev/trace-benchmark/blob/main/config/sources.json) contains 197 public feeds, registries, APIs, and sitemaps, plus English Wikipedia's recent changes. Due sources are polled when the weekly Workflow runs. Wikipedia discovery compares revisions from the previous UTC day and collects newly added external links.
-2. **Sample.** Every **Friday at 00:15 UTC**, the collector selects up to 300 previously untested URLs per category, usually about 2,500 pages in total, with a maximum target of 2,700. Selection is deterministic for the day, balances organizations, and caps any one organization at 125 pages and any one hostname at 375.
+1. **Discover.** The [source registry](https://github.com/context-dot-dev/trace-benchmark/blob/main/config/sources.json) pairs third-party referrer link streams (English Wikipedia recent changes, Hacker News outbound links, Bluesky public feed embeds, and Crossref DOIs) with public feeds, registries, APIs, and sitemaps. Due sources are polled when the weekly Workflow runs.
+2. **Sample.** Every **Friday at 00:15 UTC**, the collector selects up to 100 previously untested hard pages per category, capped at 20 per organization and 375 per hostname. A stateless, provider-blind plain HTTP GET drops dead (`404`/`410`/DNS) and trivially readable static pages so the sample focuses on pages that require real scraping.
 3. **Freeze and fetch.** The sample is saved before collection. All four providers receive the same URLs with fresh-fetch settings. Independent, rate-limited workers make one retrieval attempt per provider and page.
 4. **Judge.** A provider-blind automated judge evaluates the returned evidence under that sample's protocol. Failures and unresolved judgments remain visible. Account-limit rejections are reported separately.
 5. **Publish.** Scores fill in as results are saved. The report exposes the sample, category scores, head-to-head outcomes, latency, cost estimates, failures, and history. Previously selected URLs stay excluded from future samples.
@@ -194,9 +194,9 @@ TRACE measures scraping on a changing sample of public web pages. Context.dev ma
 
 ## A shared, fresh sample
 
-The registry in [config/sources.json](https://github.com/context-dot-dev/trace-benchmark/blob/main/config/sources.json) contains 198 sources: 197 public feeds, registries, APIs, and sitemaps, and one English Wikipedia recent-changes source. Discovery checks due sources against their polling intervals when the weekly Workflow runs. Wikipedia discovery compares revisions from the previous UTC day to identify newly added external links, retaining the article, revision, and timestamp as provenance.
+The registry in [config/sources.json](https://github.com/context-dot-dev/trace-benchmark/blob/main/config/sources.json) contains public feeds, registries, APIs, sitemaps, and third-party referrer link streams (English Wikipedia recent changes, Hacker News outbound links, Bluesky public feed embeds, and Crossref DOIs). Discovery checks due sources against their polling intervals when the weekly Workflow runs. Wikipedia discovery compares revisions from the previous UTC day to identify newly added external links, retaining the article, revision, and timestamp as provenance.
 
-Every Friday at 00:15 UTC, the collector draws up to 300 previously untested URLs in each of eight core categories, plus Other when available. It groups candidates by organization, uses day-seeded hashes to order organizations and pages, and selects across those groups. Limits of 125 pages per organization and 375 per hostname apply across the sample. The maximum target is 2,700 pages; supply and budgets can reduce it.
+Every Friday at 00:15 UTC, the collector draws up to 100 previously untested hard pages per category. It groups candidates by organization, uses day-seeded hashes to order organizations and pages, and selects across those groups with limits of 20 pages per organization and 375 per hostname. Before admitting a URL, a stateless, provider-blind plain HTTP GET (`probeHard` in [probe.ts](https://github.com/context-dot-dev/trace-benchmark/blob/main/src/lib/benchmark/probe.ts)) discards dead URLs (`404`/`410`/unresolvable) and trivially readable static pages (`2xx` with ≥ 1,500 readable characters and no bot challenge, or downloaded files), keeping only pages that require real scraping (`401`/`403`, `429`, WAF challenges, thin JS shells, `5xx`, or timeouts). Any hostname returning two easy pages is skipped for the rest of the pass.
 
 The sample is persisted before any provider runs. A durable seen-URL ledger excludes previously selected URLs from future samples. It prevents repeated test URLs; distinct URLs can still contain the same material, and providers may already know a page independently.
 
@@ -219,9 +219,9 @@ Provider-specific concurrency and request pacing obey configured account limits.
 
 The exact adapters are in [providers.ts](https://github.com/context-dot-dev/trace-benchmark/blob/main/src/lib/benchmark/providers.ts); dispatch and reservations are in [parallel.ts](https://github.com/context-dot-dev/trace-benchmark/blob/main/src/lib/benchmark/parallel.ts) and [batch-store.ts](https://github.com/context-dot-dev/trace-benchmark/blob/main/src/lib/benchmark/batch-store.ts).
 
-## Protocol v6: page access
+## Protocol v7: hard-page access
 
-The current collector creates `scraping-bench-v6` samples. A success means actual page data loaded instead of only a barrier, error, or empty shell.
+The current collector creates `scraping-bench-v7` samples using the same v6 page-access rubric and provider-blind Jev 1.13.0 judge, paired with referrer-based discovery and the stateless plain-HTTP difficulty gate above. A success means actual page data loaded instead of only a barrier, error, or empty shell. Earlier `scraping-bench-v6` runs sampled all discovered pages without filtering and remain in a separate history series.
 
 Partial previews, populated listings, publication landing pages, and raw file data count as accessed. Mandatory login screens, CAPTCHA challenges, main-page errors, and empty shells fail when no actual page data loaded. A cookie banner or a broken secondary widget does not fail an otherwise populated page.
 
@@ -248,7 +248,7 @@ Automated grades can be wrong. Evidence sampling can miss decisive text, and pag
 
 ## Scores and uncertainty
 
-For each category, success rate is successful outcomes divided by scored attempts. The overall score is the arithmetic mean of the category rates. The eight core categories receive equal weight; Other receives the same weight when present. A missing core category withholds the overall score.
+For each category, success rate is successful outcomes divided by scored attempts. The overall score is the arithmetic mean of the category rates. Under `scraping-bench-v7`, every category with sampled pages receives equal weight; earlier protocols require all eight core categories to be present.
 
 Failures, unresolved judgments, and pending outcomes remain in the denominator. Requests rejected by our own account limits, including HTTP 401, 402, and 429 or exhausted credits, are excluded and reported separately as `excluded`. They do not tell us whether the provider could retrieve the page.
 

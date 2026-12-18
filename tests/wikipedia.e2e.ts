@@ -157,6 +157,7 @@ const options = {
   now: () => clock,
   readers,
   discovery,
+  probe: async () => "hard" as const,
   perCategory: 1,
   maxPages: 20,
   deadlineMs: 20000,

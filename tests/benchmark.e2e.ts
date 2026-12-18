@@ -140,6 +140,7 @@ try {
     now: () => clock,
     readers,
     discover: false,
+    probe: async () => "hard" as const,
     perCategory: 1,
     maxPages: 8,
     deadlineMs: 20000,

@@ -31,6 +31,7 @@ import {
 import { createReaders, type Readers } from "./providers";
 import { runProvider, providerWorkers } from "./parallel";
 import { discoverSource, type Source } from "./discovery";
+import { probeHard, type ProbeVerdict } from "./probe";
 import { summarize } from "./report";
 import type { Store } from "./store";
 
@@ -49,11 +50,27 @@ export function authorizeCron(
   return env.VERCEL_ENV === "production" ? 200 : 403;
 }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+const ORG_CAP = 20;
+const HOST_CAP = 375;
+const EASY_HOST_SKIP = 2;
+const MAX_PROBES_PER_CATEGORY = 200;
+const PROBE_CONCURRENCY = 12;
+async function runPool<T>(items: T[], concurrency: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++]);
+    }),
+  );
+}
+export type ProbeFn = (url: string, signal: AbortSignal) => Promise<ProbeVerdict>;
 type TickOptions = {
   now?: () => Date;
   readers?: Readers;
   discover?: boolean;
   discovery?: { registry: Source[]; discover: typeof discoverSource };
+  probe?: ProbeFn;
+  probeDeadlineMs?: number;
   perCategory?: number;
   maxPages?: number;
   deadlineMs?: number;
@@ -113,7 +130,14 @@ export async function runTick(store: Store, options: TickOptions = {}) {
     if (options.discover !== false)
       await discoverDue(store, clock, samplePending, options.discovery);
     if (samplePending)
-      await selectSample(store, day, options.perCategory ?? 300, clock);
+      await selectSample(
+        store,
+        day,
+        options.perCategory ?? 100,
+        clock,
+        options.probe,
+        options.probeDeadlineMs,
+      );
     if (options.maxPages !== 0) {
       const configured = providerWorkers();
       const workers = options.maxPages === undefined ? configured : providers.map(({ id }) => ({
@@ -217,7 +241,7 @@ async function discoverDue(
       ),
     )
     .orderBy(sources.nextPoll)
-    .limit(48);
+    .limit(250);
   if (samplePending)
     due.push(
       ...(await store.db
@@ -237,81 +261,98 @@ async function discoverDue(
     );
   const nextDailySample = new Date(clock);
   nextDailySample.setUTCHours(24, 15, 0, 0);
-  await Promise.all(
-    due.map(async (due) => {
-      const source = sourceRegistry.find((s) => s.source_id === due.id) as
-        Source | undefined;
-      if (!source) return;
-      try {
-        const rows = await discover(source, { now: clock });
-        await store.seedCandidates(rows);
-        await store.db
-          .update(sources)
-          .set({
-            lastPoll: clock,
-            nextPoll:
-              source.kind === "wikipedia"
-                ? nextDailySample
-                : new Date(
-                    clock.getTime() + source.poll_interval_hours * 3600000,
-                  ),
-            count: rows.length,
-            error: null,
-          })
-          .where(eq(sources.id, due.id));
-      } catch (error) {
-        await store.db
-          .update(sources)
-          .set({
-            ...(source.kind === "wikipedia" ? {} : { lastPoll: clock }),
-            nextPoll:
-              source.kind === "wikipedia"
-                ? nextDailySample
-                : new Date(
-                    clock.getTime() +
-                      Math.max(1, source.poll_interval_hours) * 3600000,
-                  ),
-            error:
-              error instanceof Error
-                ? error.message.slice(0, 120)
-                : "Source failed",
-          })
-          .where(eq(sources.id, due.id));
-      }
-    }),
+  await runPool(due, 48, async (entry) => {
+    const source = sourceRegistry.find((s) => s.source_id === entry.id) as
+      | Source
+      | undefined;
+    if (!source) return;
+    try {
+      const rows = await discover(source, { now: clock });
+      await store.seedCandidates(rows);
+      await store.db
+        .update(sources)
+        .set({
+          lastPoll: clock,
+          nextPoll:
+            source.kind === "wikipedia"
+              ? nextDailySample
+              : new Date(
+                  clock.getTime() + source.poll_interval_hours * 3600000,
+                ),
+          count: rows.length,
+          error: null,
+        })
+        .where(eq(sources.id, entry.id));
+    } catch (error) {
+      await store.db
+        .update(sources)
+        .set({
+          ...(source.kind === "wikipedia" ? {} : { lastPoll: clock }),
+          nextPoll:
+            source.kind === "wikipedia"
+              ? nextDailySample
+              : new Date(
+                  clock.getTime() +
+                    Math.max(1, source.poll_interval_hours) * 3600000,
+                ),
+          error:
+            error instanceof Error
+              ? error.message.slice(0, 120)
+              : "Source failed",
+        })
+        .where(eq(sources.id, entry.id));
+    }
+  });
+}
+export function interleave<T extends { id: string; organization: string }>(
+  rows: T[],
+  day: string,
+) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.organization) ?? [];
+    group.push(row);
+    groups.set(row.organization, group);
+  }
+  const ordered = [...groups].sort((a, b) =>
+    hash(day + a[0]).localeCompare(hash(day + b[0])),
   );
+  for (const [, group] of ordered)
+    group.sort((a, b) => hash(day + a.id).localeCompare(hash(day + b.id)));
+  const out: T[] = [];
+  for (let round = 0; out.length < rows.length; round++)
+    for (const [, group] of ordered) if (round < group.length) out.push(group[round]);
+  return out;
 }
 async function selectSample(
   store: Store,
   day: string,
   perCategory: number,
   clock: Date,
+  probe: ProbeFn = (url, signal) => probeHard(url, { signal }),
+  probeDeadlineMs = 120_000,
 ) {
-  await store.db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(74012492)`);
-    const runId = PROTOCOL + ":" + day;
-    if (
-      (await tx.select({ id: runs.id }).from(runs).where(eq(runs.day, day)))
-        .length
-    )
-      return;
-    const used = await tx.select().from(budgets).where(eq(budgets.day, day));
-    const remaining = Math.min(
-      ...providers.map(
-        (p) => 4000 - (used.find((b) => b.bucket === p.id)?.used ?? 0),
-      ),
-    );
-    perCategory = Math.min(
-      perCategory,
-      Math.max(0, Math.floor(remaining / (categories.length + 1))),
-    );
-    if (!perCategory) return;
-    const selected: Candidate[] = [];
-    const prior = new Set<string>();
-    const orgCounts = new Map<string, number>();
-    const hostCounts = new Map<string, number>();
-    for (const category of [...categories, { id: "other" }]) {
-      const pool = await tx
+  if (
+    (await store.db.select({ id: runs.id }).from(runs).where(eq(runs.day, day)))
+      .length
+  )
+    return;
+  const used = await store.db.select().from(budgets).where(eq(budgets.day, day));
+  const remaining = Math.min(
+    ...providers.map(
+      (p) => 4000 - (used.find((b) => b.bucket === p.id)?.used ?? 0),
+    ),
+  );
+  perCategory = Math.min(
+    perCategory,
+    Math.max(0, Math.floor(remaining / (categories.length + 1))),
+  );
+  if (!perCategory) return;
+  const signal = AbortSignal.timeout(probeDeadlineMs);
+  const easyHosts = new Map<string, number>();
+  const perCategoryPicks = await Promise.all(
+    [...categories, { id: "other" }].map(async (category) => {
+      const pool = await store.db
         .select()
         .from(candidates)
         .where(
@@ -322,63 +363,109 @@ async function selectSample(
         )
         .orderBy(desc(candidates.discoveredAt))
         .limit(6000);
-      const groups = new Map<string, Candidate[]>();
-      for (const c of pool) {
-        if (prior.has(c.id) || prior.has(hash(c.url))) continue;
-        const group = groups.get(c.organization) ?? [];
-        group.push(c);
-        groups.set(c.organization, group);
-      }
-      const ordered = [...groups].sort((a, b) =>
-        hash(day + a[0]).localeCompare(hash(day + b[0])),
-      );
-      for (const [, rows] of ordered)
-        rows.sort((a, b) => hash(day + a.id).localeCompare(hash(day + b.id)));
-      let count = 0;
-      while (count < perCategory) {
-        let moved = false;
-        for (const [org, rows] of ordered) {
-          if (count >= perCategory) break;
-          if ((orgCounts.get(org) ?? 0) >= 125) continue;
-          const c = rows.shift();
-          if (!c) continue;
-          moved = true;
-          const host = new URL(c.url).hostname;
+      const queue = interleave(pool, day);
+      const picked: Candidate[] = [];
+      const seenLocal = new Set<string>();
+      const localOrgs = new Map<string, number>();
+      const localHosts = new Map<string, number>();
+      let probed = 0;
+      let cursor = 0;
+      const maxProbes = Math.max(MAX_PROBES_PER_CATEGORY, perCategory * 3);
+      const nextEligible = (batchHosts: Set<string>) => {
+        for (let i = cursor; i < queue.length; i++) {
+          const c = queue[i];
+          const urlHash = hash(c.url);
+          if (seenLocal.has(c.id) || seenLocal.has(urlHash)) continue;
+          if ((localOrgs.get(c.organization) ?? 0) >= ORG_CAP) continue;
+          const host = new URL(c.url).hostname.replace(/^www\./, "");
+          if ((localHosts.get(host) ?? 0) >= HOST_CAP) continue;
+          if ((easyHosts.get(host) ?? 0) >= EASY_HOST_SKIP) continue;
+          // Never probe two URLs on the same host concurrently: avoids self-inflicted
+          // burst 429s and queueing timeouts that would misclassify easy hosts as hard.
+          if (batchHosts.has(host)) continue;
+          seenLocal.add(c.id);
+          seenLocal.add(urlHash);
+          batchHosts.add(host);
+          if (i === cursor) cursor++;
+          return { c, host };
+        }
+        return null;
+      };
+      while (picked.length < perCategory && probed < maxProbes && !signal.aborted) {
+        const batchSize = Math.min(
+          PROBE_CONCURRENCY,
+          Math.max(1, (perCategory - picked.length) * 2),
+          maxProbes - probed,
+        );
+        const batch: { c: Candidate; host: string }[] = [];
+        const batchHosts = new Set<string>();
+        while (batch.length < batchSize) {
+          const next = nextEligible(batchHosts);
+          if (!next) break;
+          batch.push(next);
+        }
+        if (!batch.length) break;
+        probed += batch.length;
+        const verdicts = await Promise.all(
+          batch.map(async ({ c, host }) => ({
+            c,
+            host,
+            verdict: await probe(c.url, signal),
+          })),
+        );
+        if (signal.aborted) break;
+        for (const { c, host, verdict } of verdicts) {
+          if (verdict === "easy") {
+            easyHosts.set(host, (easyHosts.get(host) ?? 0) + 1);
+            continue;
+          }
+          if (verdict !== "hard") continue;
           if (
-            prior.has(c.id) ||
-            prior.has(hash(c.url)) ||
-            (hostCounts.get(host) ?? 0) >= 375
+            picked.length >= perCategory ||
+            (localOrgs.get(c.organization) ?? 0) >= ORG_CAP ||
+            (localHosts.get(host) ?? 0) >= HOST_CAP
           )
             continue;
-          selected.push(c);
-          prior.add(c.id);
-          prior.add(hash(c.url));
-          orgCounts.set(org, (orgCounts.get(org) ?? 0) + 1);
-          hostCounts.set(host, (hostCounts.get(host) ?? 0) + 1);
-          count++;
+          picked.push(c);
+          localOrgs.set(c.organization, (localOrgs.get(c.organization) ?? 0) + 1);
+          localHosts.set(host, (localHosts.get(host) ?? 0) + 1);
+          easyHosts.delete(host);
         }
-        if (!moved) break;
       }
+      return picked;
+    }),
+  );
+  const selected: Candidate[] = [];
+  const prior = new Set<string>();
+  const orgCounts = new Map<string, number>();
+  const hostCounts = new Map<string, number>();
+  for (const picked of perCategoryPicks) {
+    for (const c of picked) {
+      const urlHash = hash(c.url);
+      const host = new URL(c.url).hostname.replace(/^www\./, "");
+      if (
+        prior.has(c.id) ||
+        prior.has(urlHash) ||
+        (orgCounts.get(c.organization) ?? 0) >= ORG_CAP ||
+        (hostCounts.get(host) ?? 0) >= HOST_CAP
+      )
+        continue;
+      selected.push(c);
+      prior.add(c.id);
+      prior.add(urlHash);
+      orgCounts.set(c.organization, (orgCounts.get(c.organization) ?? 0) + 1);
+      hostCounts.set(host, (hostCounts.get(host) ?? 0) + 1);
     }
-    if (!selected.length) return;
-    if (categories.some((c) => !selected.some((p) => p.category === c.id))) {
-      const unpolled = await tx
-        .select({ id: sources.id })
-        .from(sources)
-        .where(
-          and(
-            isNull(sources.lastPoll),
-            inArray(
-              sources.id,
-              registry
-                .filter((source) => source.kind !== "wikipedia")
-                .map((source) => source.source_id),
-            ),
-          ),
-        )
-        .limit(1);
-      if (unpolled.length) return;
-    }
+  }
+  if (!selected.length) return;
+  await store.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(74012492)`);
+    const runId = PROTOCOL + ":" + day;
+    if (
+      (await tx.select({ id: runs.id }).from(runs).where(eq(runs.day, day)))
+        .length
+    )
+      return;
     const rows = selected.flatMap((c) =>
       providers.map((p) => ({
         id: hash(runId + c.id + p.id),
