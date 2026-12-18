@@ -73,7 +73,7 @@ try {
     end $$`);
   await store.db.execute(sql`create trigger e2e_failed_save before update on scraping_bench.attempts
     for each row execute function scraping_bench.e2e_fail_first_save()`);
-  const options = { now: () => clock, readers, discover: false, maxPages: 8, deadlineMs: 20000 };
+  const options = { now: () => clock, readers, discover: false, probe: async () => "hard" as const, maxPages: 8, deadlineMs: 20000 };
   await assert.rejects(runTick(store, options));
   activeAtRejection = { ...active };
   await runTick(store, { ...options, maxPages: 0 });

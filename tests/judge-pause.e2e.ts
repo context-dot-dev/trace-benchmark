@@ -76,7 +76,7 @@ try {
       title: "Article " + i, category: categories[i % categories.length].id,
       organization: "fixture-" + i, sourceId: "fixture", discoveredAt: clock,
     })));
-    await runTick(store, { readers, now: () => clock, discover: false, maxPages: 0 });
+    await runTick(store, { readers, now: () => clock, discover: false, probe: async () => "hard" as const, maxPages: 0 });
     const options = ["context", "exa"].map((provider) => ({
       provider: provider as "context" | "exa", shard: 0, shards: 1, concurrency: 4,
       requestsPerSecond: 4, judgeRequestsPerSecond: 20, readers, now: () => clock,

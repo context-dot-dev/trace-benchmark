@@ -1,6 +1,6 @@
 import { and, desc, eq, count, sql } from "drizzle-orm";
 import { attempts, runs, sources, worker } from "./schema";
-import { categories, providers, type Report, type RunSummary } from "./types";
+import { categories, HARD_PROTOCOL, providers, type Report, type RunSummary } from "./types";
 import type { Store } from "./store";
 import { isAccountLimited, providerFailed } from "./outcomes";
 export function summarize(
@@ -20,10 +20,14 @@ export function summarize(
   target: number,
   finishedAt: Date | null,
 ): RunSummary {
-  const scoredCategories = [
-    ...categories,
-    ...(rows.some((r) => r.category === "other") ? [{ id: "other" }] : []),
-  ];
+  const allCategories = [...categories, { id: "other" }];
+  const scoredCategories =
+    protocol === HARD_PROTOCOL
+      ? allCategories.filter((c) => rows.some((r) => r.category === c.id))
+      : [
+          ...categories,
+          ...(rows.some((r) => r.category === "other") ? [{ id: "other" }] : []),
+        ];
   const counts = Object.fromEntries(
     scoredCategories.map((c) => [
       c.id,
@@ -69,6 +73,7 @@ export function summarize(
         }),
       );
       const scored =
+        scoredCategories.length > 0 &&
         Object.values(groups).every((g) => g.total > 0) &&
         records.some((r) => r.state === "done");
       const variance = Object.values(groups).reduce((sum, g) => {
