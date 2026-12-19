@@ -8,6 +8,33 @@
     "poll_interval_hours": 24
   },
   {
+    "source_id": "hn-links",
+    "url": "https://hacker-news.firebaseio.com/v0/newstories.json",
+    "kind": "hn",
+    "category": "software_docs",
+    "organization": "Hacker News",
+    "outbound": true,
+    "poll_interval_hours": 1
+  },
+  {
+    "source_id": "bluesky-verified-news",
+    "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getFeed?feed=at%3A%2F%2Fdid%3Aplc%3Akkf4naxqmweop7dv4l2iqqf5%2Fapp.bsky.feed.generator%2Fverified-news&limit=100",
+    "kind": "bluesky",
+    "category": "news",
+    "organization": "Bluesky",
+    "outbound": true,
+    "poll_interval_hours": 1
+  },
+  {
+    "source_id": "bluesky-whats-hot",
+    "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getFeed?feed=at%3A%2F%2Fdid%3Aplc%3Az72i7hdynmk6r22z27h6tvur%2Fapp.bsky.feed.generator%2Fwhats-hot&limit=100",
+    "kind": "bluesky",
+    "category": "other",
+    "organization": "Bluesky",
+    "outbound": true,
+    "poll_interval_hours": 1
+  },
+  {
     "category": "news",
     "source_id": "bbc",
     "organization": "BBC",

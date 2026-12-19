@@ -154,7 +154,7 @@ try {
   }));
   await store.seedCandidates(candidates);
   await runTick(store, {
-    now: () => clock, discover: false, maxPages: 0,
+    now: () => clock, discover: false, probe: async () => "hard" as const, maxPages: 0,
     readers: createReaders({ keys: Object.fromEntries([...providers.map((p) => p.id), "judge"].map((p) => [p, "fixture-key"])) }),
   });
   for (const source of registry)

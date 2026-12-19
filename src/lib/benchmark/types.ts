@@ -143,4 +143,7 @@ export type PublicResult = {
   day: string;
 };
 export const ACCESS_PROTOCOL = "scraping-bench-v6";
-export const PROTOCOL = ACCESS_PROTOCOL;
+export const HARD_PROTOCOL = "scraping-bench-v7";
+export const PROTOCOL = HARD_PROTOCOL;
+export const isAccessProtocol = (protocol: string | null | undefined) =>
+  protocol === ACCESS_PROTOCOL || protocol === HARD_PROTOCOL;
