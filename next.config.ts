@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return ["/", "/llms.txt", "/llms-full.txt", "/results.md", "/api/report", "/api/benchmark", "/api/download"].map((source) => ({
+    return ["/", "/llms.txt", "/llms-full.txt", "/results.md", "/api/report", "/api/benchmark", "/api/changes", "/api/download"].map((source) => ({
       source,
       headers: [
         {

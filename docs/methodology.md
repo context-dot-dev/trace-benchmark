@@ -64,13 +64,36 @@ Failures, unresolved judgments, and pending outcomes remain in the denominator. 
 
 Scores include an approximate 95% confidence interval derived from per-category binomial variance. Pairwise comparisons use exact McNemar tests on shared pages with discordant outcomes. The report groups providers into shared places when the paired test does not separate them at the 95% level. These are pairwise tests; the report does not claim a family-wide multiple-comparison correction.
 
+Pages from one site tend to succeed or fail together; sites contribute up to 375 pages each. As a robustness check, the Sites section also reports a cluster-robust (CR1) 95% interval that treats each hostname (without `www.`) as one cluster within each category, combined with the same equal category weights, and a site-weighted score that averages site-level rates within each category. These do not change the headline score or places. Gaps smaller than the site-clustered interval deserve caution.
+
 The API retains names such as `useful` for compatibility. Interpret those fields using the run's `protocol`.
+
+## Comparing samples
+
+Every sample uses different pages, so the paired tests above do not apply between samples. The report compares a sample with an earlier completed one under the same protocol, using only categories present in both. A provider with pending results in either sample is withheld.
+
+- **Change:** the difference between the two category-weighted scores. Its 95% interval combines both samples' variances, clustering pages by hostname as above and never falling below the independent-pages variance. A change inside the interval is reported as no clear change. Category cells use 99% intervals because up to 36 are shown together; this is not a formal family-wide correction.
+- **Against the other providers:** on each page, a provider's result minus the average of the other providers' results, compared across samples in the same way. If a provider's score changed but this did not, the report says it moved with the field: the sample is the likelier cause. One provider's large move also shifts this measure for the rest.
+- **Same sites and site mix:** within each category, a site in both samples contributes its rate change times its average share of pages. The sum is the same-site part; the remainder comes from sites that entered, left, or changed share.
+- **Lost sites:** a site with at least five pages in both samples is named when its success rate fell by at least 50 points to 25% or less, even if the overall score is steady. This is a threshold, not a significance test.
+
+These comparisons show where a change happened, not why. They cannot separate a provider's own change from a site's new blocking or a temporary outage.
+
+## Lost points by site
+
+“What to fix” splits everything a provider lost in one sample by site. Categories have equal weight, so each failed page costs 1 / (pages in its category × number of categories), and the costs add up to 100% minus the provider's score once its results are complete. Pending results and account-limit rejections are left out. A page counts as readable when at least one other provider read it in the same sample; that shows it was reachable, not that the same fix applies. A site is “new” when its rate fell by 50 points or more since the compared sample, and “ongoing” when at least a quarter of its pages were missed in both. Both labels need five pages in each sample.
 
 ## Latency, quality, and cost
 
 Latency percentiles cover individual retrieval requests, with successful-only percentiles also available. Excluded account-limit responses, interrupted requests, and observed cached responses do not contribute to the latency distribution. Retrieval latency is distinct from total collection time.
 
 The quality funnel separates returned content, page access, document identity, and substantive content. Missing optional grades are unavailable rather than inferred from an access success. Redirects and response length are descriptive signals, not quality scores.
+
+Latency is also reported by category and by site. A time-budget table gives the share of timed requests that both succeeded and finished within 1, 2, 5, and 10 seconds; it uses page counts rather than category weights.
+
+## Failure analysis
+
+Each failure keeps its normalized reason (timeout, HTTP error, no content, barrier, thin or wrong page, unresolved) and its raw signal: the provider's error code, or the judge's label when the request itself succeeded. Failed pages are further split by what other providers did on the same page: read by at least one other provider (recoverable), read by every other provider, or read by none. Pages no provider read are often removed, gated, or empty rather than evidence against one provider. Failures are also grouped by site. A fallback table reports how many pages each pair of providers reads together, and the share any provider reads is the ceiling for any combination. Fallback and time-budget rates are shares of pages both providers completed, not category-weighted scores.
 
 Cost estimates use dated published prices in [config/pricing.json](../config/pricing.json), divided by the observed success rate. Where failed-request billing is unknown, the report states its assumption. Account terms and prices can change.
 

@@ -2742,7 +2742,12 @@ body:has(.bench-page)::after {
   }
   @media (max-height: 44rem) {
     .bench-rail-nav a {
-      height: var(--ds-space-8);
+      height: var(--ds-space-7);
+    }
+  }
+  @media (max-height: 40rem) {
+    .bench-rail-nav a {
+      height: 1.625rem;
     }
   }
 }
@@ -2933,6 +2938,13 @@ body:has(.bench-page)::after {
   .bench-frame .bench-pairs-table td:last-child {
     grid-column: auto;
   }
+  /* Labels too long for two pairs per line get a line each. */
+  .bench-frame .bench-long-labels tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bench-frame .bench-long-labels td::before {
+    white-space: normal;
+  }
   .bench-frame .bench-category-table td:last-child {
     grid-column: 2;
     grid-row: 1;
@@ -2963,5 +2975,398 @@ body:has(.bench-page)::after {
   }
   .bench-frame .bench-text-table td:last-child::before {
     display: none;
+  }
+}
+
+/* Narrowest phones: no room for two pairs per line or a label beside a list. */
+@media (max-width: 360px) {
+  .bench-frame .bench-pairs-table tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bench-frame .bench-failure-signals td {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ds-space-1);
+  }
+}
+
+/* Deeper views: section subheads, per-site cells, and failure detail lists */
+.bench-subhead {
+  margin-top: var(--ds-space-10);
+  margin-bottom: var(--ds-space-3);
+  font-size: var(--ds-text-body-lg);
+  font-weight: var(--ds-font-weight-regular);
+  color: var(--bench-text);
+}
+.bench-site-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ds-space-1);
+  color: var(--ds-color-text-secondary);
+}
+.bench-site-cell small {
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-caption);
+}
+.bench-frame .bench-scroll .bench-site-cell small.is-best {
+  color: var(--bench-text);
+}
+.bench-site-host {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  color: var(--bench-text);
+}
+.bench-site-host small {
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-caption);
+}
+.bench-signal-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1) var(--ds-space-4);
+  color: var(--ds-color-text-secondary);
+}
+.bench-signal-list > span {
+  white-space: nowrap;
+}
+.bench-failure-signals {
+  margin-top: var(--ds-space-4);
+}
+.bench-frame .bench-failure-signals td {
+  text-align: left;
+  white-space: normal;
+}
+@media (max-width: 580px) {
+  .bench-site-cell {
+    align-items: flex-start;
+  }
+  .bench-frame .bench-failure-signals td {
+    grid-column: 1/-1;
+  }
+}
+.bench-frame .bench-failure-signals thead th {
+  text-align: left;
+}
+
+/* Changes between samples. Color marks only changes beyond noise; the sign carries the meaning. */
+.bench-delta {
+  color: var(--ds-color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bench-delta[data-direction="up"] {
+  color: var(--ds-color-status-success);
+}
+.bench-delta[data-direction="down"] {
+  color: var(--ds-color-status-danger);
+}
+.bench-delta small {
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-caption);
+}
+.bench-change-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-8);
+}
+@media (max-width: 580px) {
+  .bench-frame .bench-change-table td,
+  .bench-frame .bench-change-table td:last-child {
+    grid-column: 1/-1;
+    justify-content: space-between;
+  }
+}
+.bench-change-row {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr) 9rem 10.5rem;
+  align-items: center;
+  column-gap: var(--ds-space-4);
+  min-height: 3.4rem;
+  border-top: 1px solid var(--ds-color-border-subtle);
+  font-size: var(--ds-text-body);
+}
+.bench-change-row.is-axis {
+  min-height: 2rem;
+  color: var(--bench-faint);
+}
+.bench-change-track {
+  position: relative;
+  align-self: stretch;
+  min-height: 1.5rem;
+}
+.bench-change-track > i {
+  position: absolute;
+  top: 50%;
+}
+.bench-change-track > .is-grid {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ds-color-border-subtle);
+}
+.bench-change-track > .is-grid.is-zero {
+  background: var(--ds-color-border-strong);
+}
+.bench-change-track > .is-range {
+  height: 0.5rem;
+  border-radius: var(--ds-radius-pill);
+  background: currentColor;
+  opacity: 0.25;
+  transform: translateY(-50%);
+}
+.bench-change-track > .is-dot {
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: var(--ds-color-bg-default);
+  box-shadow: 0 0 0 2px var(--ds-color-bg-default);
+  transform: translate(-50%, -50%);
+}
+.bench-change-track > .is-dot.is-called {
+  background: currentColor;
+}
+.is-axis .bench-change-track > span {
+  position: absolute;
+  top: var(--ds-space-1);
+  transform: translateX(-50%);
+}
+.bench-change-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bench-change-value strong {
+  font-size: var(--ds-text-body-lg);
+  font-weight: var(--ds-font-weight-regular);
+}
+.bench-change-value small {
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-caption);
+}
+.bench-change-verdict {
+  justify-self: end;
+}
+.bench-heat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-0-5);
+  overflow-x: auto;
+  font-size: var(--ds-text-body);
+}
+.bench-heat-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.4fr) repeat(var(--heat-columns), minmax(3.75rem, 1fr));
+  gap: var(--ds-space-0-5);
+  align-items: center;
+}
+.bench-heat-row.is-head {
+  color: var(--ds-color-text-muted);
+  text-align: center;
+}
+.bench-heat-row.is-head > :first-child {
+  text-align: left;
+}
+.bench-heat-cell {
+  display: grid;
+  place-items: center;
+  min-height: 2.5rem;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-color-bg-subtle);
+  color: var(--ds-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bench-heat-cell.is-called {
+  color: var(--bench-text);
+}
+@media (max-width: 580px) {
+  .bench-change-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: var(--ds-space-3);
+    row-gap: var(--ds-space-2);
+  }
+  .bench-change-track {
+    grid-column: 1/-1;
+    grid-row: 2;
+    margin-inline: var(--ds-space-3);
+  }
+  .bench-change-verdict {
+    grid-column: 1/-1;
+    justify-self: start;
+  }
+  .bench-heat {
+    font-size: var(--ds-text-caption);
+  }
+  .bench-heat-row {
+    grid-template-columns: 6.5rem repeat(var(--heat-columns), minmax(3.25rem, 1fr));
+  }
+}
+.bench-fixes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-5);
+}
+.bench-fix-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ds-space-4);
+}
+.bench-fix-summary > div {
+  display: flex;
+  flex-direction: column;
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-body);
+}
+.bench-fix-summary strong {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--bench-text);
+  font-size: 1.75rem;
+  font-weight: var(--ds-font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+.bench-fix-summary i {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-color-brand);
+}
+.bench-fix-summary i.is-none,
+.bench-fix-bar i.is-none {
+  background: var(--ds-color-border-strong);
+}
+.bench-fix-list > li {
+  border-top: 1px solid var(--ds-color-border-subtle);
+}
+.bench-fix-list > li:last-child {
+  border-bottom: 1px solid var(--ds-color-border-subtle);
+}
+.bench-fix summary {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 13rem) minmax(0, 1fr) 7.5rem 5.5rem;
+  align-items: center;
+  column-gap: var(--ds-space-3);
+  min-height: 3.4rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--ds-text-body);
+}
+.bench-fix summary::-webkit-details-marker {
+  display: none;
+}
+.bench-fix-chevron {
+  width: 1rem;
+  height: 1rem;
+  color: var(--bench-faint);
+}
+.bench-fix[open] .bench-fix-chevron {
+  transform: rotate(90deg);
+}
+.bench-fix .bench-site-host {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bench-fix-bar {
+  display: flex;
+  gap: 2px;
+}
+.bench-fix-bar i {
+  height: 0.75rem;
+  background: var(--ds-color-brand);
+}
+.bench-fix-bar i:last-child {
+  border-radius: 0 var(--ds-radius-sm) var(--ds-radius-sm) 0;
+}
+.bench-fix-points {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bench-fix-points strong {
+  font-weight: var(--ds-font-weight-regular);
+}
+.bench-fix-points small {
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-caption);
+}
+.bench-fix-status {
+  justify-self: end;
+}
+.bench-fix-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  padding: var(--ds-space-2) 0 var(--ds-space-5) 1.75rem;
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-body);
+}
+.bench-fix-body dl {
+  display: grid;
+  gap: var(--ds-space-2);
+}
+.bench-fix-body dl > div {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: var(--ds-space-3);
+}
+.bench-fix-body dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1) var(--ds-space-4);
+  color: var(--bench-text);
+}
+.bench-fix-other {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.bench-fix-body li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ds-space-3);
+  min-height: 2rem;
+  align-items: center;
+}
+.bench-fix-body li a {
+  overflow: hidden;
+  color: var(--ds-color-text-brand);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bench-fix-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+@media (max-width: 580px) {
+  .bench-fix-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bench-fix summary {
+    grid-template-columns: 1rem minmax(0, 1fr) auto;
+    padding-block: var(--ds-space-3);
+    row-gap: var(--ds-space-2);
+  }
+  .bench-fix-bar {
+    grid-column: 2/-1;
+    grid-row: 2;
+  }
+  .bench-fix-status {
+    grid-column: 2/-1;
+    justify-self: start;
+  }
+  .bench-fix-status:empty {
+    display: none;
+  }
+  .bench-fix-body dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 }

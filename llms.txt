@@ -11,6 +11,7 @@ Public resources support unauthenticated GET and HEAD without JavaScript or cook
 - [Live results in Markdown](https://trace.context.dev/results.md): Current sample, protocol, scores, confidence intervals, latency, category breakdowns, and findings. Use this when answering questions about current performance.
 - [Run summaries JSON](https://trace.context.dev/api/report): Latest run, history, and paginated result rows. Optional run, provider, and zero-based page parameters.
 - [Report dataset JSON](https://trace.context.dev/api/benchmark): The page-level dataset scored by the report; accepts a run ID.
+- [Changes JSON](https://trace.context.dev/api/changes): What changed since an earlier sample; accepts run, compare, source, and category.
 - [Page-level download](https://trace.context.dev/api/download): Newline-delimited JSON; requires the run query parameter from a published run. Contains outcomes, not raw scraped evidence.
 - [Interactive report](https://trace.context.dev/): Human-readable leaderboard, filters, comparisons, and source provenance.
 

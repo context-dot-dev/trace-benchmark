@@ -1,3 +1,5 @@
+import { benchmarkChanges } from "@/lib/benchmark/changes-report";
+import { signedPoints } from "@/lib/benchmark/changes";
 import { benchmarkDataset } from "@/lib/benchmark/dataset";
 import { buildView, categoryName, defaultFilters, faqItems, providerName } from "@/lib/benchmark/view";
 import { percent } from "@/lib/benchmark/format";
@@ -13,6 +15,7 @@ export async function GET() {
     const dataset = await benchmarkDataset();
     const view = buildView(dataset, defaultFilters);
     const run = view.run;
+    const changes = await benchmarkChanges(dataset, defaultFilters).catch(() => null);
     const ranked = [...view.rows].filter((r) => r.rate != null).sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0));
     const lines = [
       "# TRACE",
@@ -30,6 +33,16 @@ export async function GET() {
       "## Key findings",
       ...view.findings.map((f) => `- ${f.lead} ${f.detail}`),
       "",
+      ...(changes
+        ? [
+            `## Changes since ${changes.baseline.day}`,
+            ...changes.findings.map((f) => `- ${f.lead} ${f.detail}`),
+            ...changes.comparison.providers.map(
+              (p) => `- ${providerName(p.id)}: ${percent(p.score.before)} to ${percent(p.score.after)} (${signedPoints(p.score.delta)} ±${(p.score.ci * 100).toFixed(1)} points); timeouts ${percent(p.timeouts.before)} to ${percent(p.timeouts.after)}`,
+            ),
+            "",
+          ]
+        : []),
       "## Latency (all requests, caching off)",
       ...view.lat.map((l) => `- ${providerName(l.id)}: median ${seconds(l.p50)}, p90 ${seconds(l.p90)}, p95 ${seconds(l.p95)}, p99 ${seconds(l.p99)}, timeouts ${percent(l.timeoutRate)}`),
       "",

@@ -1,5 +1,6 @@
 import registry from "../../config/sources.json";
 import { BenchmarkReport, type SourceSummary } from "@/components/benchmark/report";
+import { benchmarkChanges } from "@/lib/benchmark/changes-report";
 import { benchmarkDataset } from "@/lib/benchmark/dataset";
 import { buildView, defaultFilters, faqItems, providerName } from "@/lib/benchmark/view";
 import { categories } from "@/lib/benchmark/types";
@@ -36,7 +37,7 @@ function sourceSummary(): SourceSummary {
 
 export default async function Page({ searchParams }: PageProps<"/">) {
   const params = await searchParams;
-  const { run: requested } = loadBenchmarkQuery(params);
+  const { run: requested, compare, source, category } = loadBenchmarkQuery(params);
   const dataset = await benchmarkDataset(requested === "latest" ? undefined : requested);
   const visible = dataset.report.history.filter((sample) => sample.day >= firstSampleDay);
   if (requested !== "latest" && !visible.some((sample) => sample.id === requested)) {
@@ -47,6 +48,8 @@ export default async function Page({ searchParams }: PageProps<"/">) {
     }
     redirect(query.size ? `/?${query}` : "/");
   }
+  // The comparison is extra detail: without it the page still renders and the browser retries.
+  const changes = await benchmarkChanges(dataset, { source, category, compare }).catch(() => null);
   // Structured data always describes the unfiltered benchmark.
   const view = buildView(dataset, defaultFilters);
   const run = dataset.report.latest;
@@ -86,7 +89,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structured).replace(/</g, "\\u003c") }}
       />
-      <BenchmarkReport initial={dataset} sources={sourceSummary()} />
+      <BenchmarkReport initial={dataset} initialChanges={changes} sources={sourceSummary()} />
     </>
   );
 }

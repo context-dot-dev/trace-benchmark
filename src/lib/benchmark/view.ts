@@ -9,15 +9,21 @@ import {
 } from "./combined";
 import {
   categoryResults,
+  clustered,
   cost,
+  failureDetail,
   failures,
+  fallbacks,
   findings,
   funnel,
   latency,
+  latencyByCategory,
   pairwise,
   places,
   qualitySignals,
+  sites,
   stability,
+  withinBudget,
 } from "./analysis";
 import { filterHistory, firstSampleDay } from "./history";
 import { ACCESS_PROTOCOL, categories, providers } from "./types";
@@ -34,6 +40,20 @@ export function providerName(id: string) {
   return providers.find((p) => p.id === id)?.name ?? id;
 }
 
+/** The pages of the dataset's own run that match the filters, each URL once. */
+export function samplePages(dataset: BenchmarkDataset, { source, category }: Pick<Filters, "source" | "category">) {
+  const day = dataset.report.latest?.day;
+  const daily = normalizePages(dataset.pages, dataset.report.latest).filter(
+    (p) => p.source !== "wikipedia" && p.day >= firstSampleDay && p.day === day,
+  );
+  return {
+    daily,
+    selected: uniquePages(
+      daily.filter((p) => (source === "all" || p.source === source) && (category === "all" || p.category === category)),
+    ),
+  };
+}
+
 export function buildView(dataset: BenchmarkDataset, filters: Filters) {
   const { source, category } = filters;
   const selection = filters.run ?? "latest";
@@ -48,13 +68,9 @@ export function buildView(dataset: BenchmarkDataset, filters: Filters) {
   const run = report.latest && report.latest.id === requestedRun?.id ? report.latest : null;
   const accessRun = requestedRun?.protocol === ACCESS_PROTOCOL;
   const accessOnly = accessRun;
-  const pages = normalizePages(dataset.pages, report.latest);
-  const dailyPages = pages.filter((p) => p.source !== "wikipedia" && p.day >= firstSampleDay && p.day === run?.day);
-  const selected = uniquePages(
-    dailyPages.filter(
-      (p) => (source === "all" || p.source === source) && (category === "all" || p.category === category),
-    ),
-  );
+  const sample = run ? samplePages(dataset, filters) : { daily: [], selected: [] };
+  const dailyPages = sample.daily;
+  const selected = sample.selected;
   const observedCategories = [...new Set(selected.map((p) => p.category))];
   const categoryIds =
     source === "all" && category === "all"
@@ -87,6 +103,12 @@ export function buildView(dataset: BenchmarkDataset, filters: Filters) {
     cats,
     lat,
     fails: failures(selected),
+    failureDetail: failureDetail(selected),
+    sites: sites(selected),
+    budgets: withinBudget(selected),
+    latencyByCategory: latencyByCategory(selected, categoryList.map((c) => c.id)),
+    fallbacks: fallbacks(selected),
+    clustered: clustered(selected, categoryIds),
     funnel: funnel(selected, accessOnly),
     quality: qualitySignals(selected),
     costs: cost(rows),
