@@ -56,20 +56,30 @@ export function excerpts(text: string) {
     .map((i) => `[Offset ${i}]\n${text.slice(i, i + size)}`)
     .join("\n");
 }
-async function responseJson(response: Response) {
+/**
+ * Reads a JSON body until the deadline in `signal`. Node 22 does not pass a fetch's abort on to a
+ * stalled body when the request uses redirect: "error", so the reader watches the signal itself.
+ */
+export async function responseJson(response: Response, signal: AbortSignal) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error("EMPTY_RESPONSE");
+  const stop = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", stop, { once: true });
   let size = 0;
   const chunks: Uint8Array[] = [];
   try {
+    signal.throwIfAborted();
     while (true) {
       const { done, value } = await reader.read();
+      // Canceling the reader ends the body early; that is a timeout, not a complete response.
+      signal.throwIfAborted();
       if (done) break;
       size += value.length;
       if (size > 8_000_000) throw new Error("RESPONSE_TOO_LARGE");
       chunks.push(value);
     }
   } finally {
+    signal.removeEventListener("abort", stop);
     await reader.cancel();
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -164,11 +174,12 @@ export function createReaders(
           u.searchParams.set("max_chars", "250000");
           url = u.href;
         }
+        const signal = AbortSignal.timeout(30000);
         const response = await fetch(url, {
           method: body ? "POST" : "GET",
           headers,
           body: body ? JSON.stringify(body) : undefined,
-          signal: AbortSignal.timeout(30000),
+          signal,
           redirect: "error",
         });
         receipt.httpStatus = response.status;
@@ -180,7 +191,7 @@ export function createReaders(
             : false;
           return receipt;
         }
-        const data = await responseJson(response);
+        const data = await responseJson(response, signal);
         let text: unknown;
         if (provider === "context") {
           if (
@@ -280,6 +291,7 @@ export function createReaders(
       const accessOnly = protocol === ACCESS_PROTOCOL;
       try {
         if (!keys.judge) throw new Error("MISSING_CREDENTIAL");
+        const signal = AbortSignal.timeout(60000);
         const response = await fetch(
           options.judgeEndpoint ?? "https://api.typesafe.ai/v1/systemone",
           {
@@ -288,7 +300,7 @@ export function createReaders(
               Authorization: "Bearer " + keys.judge,
               "Content-Type": "application/json",
             },
-            signal: AbortSignal.timeout(60000),
+            signal,
             redirect: "error",
             body: JSON.stringify({
               model: "jev-1.13.0",
@@ -326,7 +338,7 @@ export function createReaders(
           await response.body?.cancel();
           throw new Error("JUDGE_HTTP_" + response.status);
         }
-        const data = await responseJson(response);
+        const data = await responseJson(response, signal);
         if (accessOnly) {
           const answer = data.answers?.access;
           if (
